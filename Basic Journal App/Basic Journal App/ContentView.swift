@@ -12,55 +12,94 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
 
-    @Query(sort: \Entry.updatedAt, order: .reverse)
-    private var entries: [Entry]
+    @Query(sort: \Journal.updatedAt, order: .reverse)
+    private var journals: [Journal]
 
-    @State private var showingAdd = false
-    @State private var editingEntry: Entry?
+    @State private var showingJournalAlert = false
+    @State private var journalTitle = ""
+    @State private var journalToEdit: Journal?
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(entries) { entry in
-                    Button {
-                        editingEntry = entry
+                ForEach(journals) { journal in
+                    NavigationLink {
+                        EntriesView(journal: journal)
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.title)
+                            Text(journal.title)
                                 .font(.headline)
-                                .foregroundStyle(.primary)
 
-                            Text(entry.updatedAt, style: .relative)
+                            Text("\(journal.entries.count) entries")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 4)
                     }
+                    .contextMenu {
+                        Button("Rename", systemImage: "pencil") {
+                            journalToEdit = journal
+                            journalTitle = journal.title
+                            showingJournalAlert = true
+                        }
+                    }
                 }
-                .onDelete(perform: deleteEntries)
+                .onDelete(perform: deleteJournals)
             }
-            .navigationTitle("My Journal")
+            .navigationTitle("Journals")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showingAdd = true
+                        journalToEdit = nil
+                        journalTitle = ""
+                        showingJournalAlert = true
                     } label: {
                         Image(systemName: "plus")
                     }
                 }
             }
-            .sheet(isPresented: $showingAdd) {
-                AddEditEntryView()
-            }
-            .sheet(item: $editingEntry) { entry in
-                AddEditEntryView(entry: entry)
+            .alert(
+                journalToEdit == nil ? "New Journal" : "Rename Journal",
+                isPresented: $showingJournalAlert
+            ) {
+                TextField("Journal Name", text: $journalTitle)
+
+                Button("Cancel", role: .cancel) {
+                    journalTitle = ""
+                    journalToEdit = nil
+                }
+
+                Button("Save") {
+                    saveJournal()
+                }
             }
         }
     }
 
-    func deleteEntries(at offsets: IndexSet) {
+    func saveJournal() {
+        let title = journalTitle.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        guard !title.isEmpty else { return }
+
+        if let journalToEdit {
+            journalToEdit.title = title
+            journalToEdit.updatedAt = Date()
+        } else {
+            let newJournal = Journal(title: title)
+            modelContext.insert(newJournal)
+        }
+
+        try? modelContext.save()
+
+        journalTitle = ""
+        journalToEdit = nil
+    }
+
+    func deleteJournals(at offsets: IndexSet) {
         for index in offsets {
-            modelContext.delete(entries[index])
+            modelContext.delete(journals[index])
         }
 
         try? modelContext.save()
@@ -69,5 +108,8 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-        .modelContainer(for: Entry.self, inMemory: true)
+        .modelContainer(
+            for: [Journal.self, Entry.self],
+            inMemory: true
+        )
 }
